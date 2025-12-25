@@ -1,0 +1,75 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  db:
+    image: postgres:15-alpine
+    container_name: vegetable_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: vegadmin
+      POSTGRES_PASSWORD: vegpass123
+      POSTGRES_DB: vegetable_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - vegnet
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vegadmin -d vegetable_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Flask Backend API
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: vegetable_backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://vegadmin:vegpass123@db:5432/vegetable_db
+      FLASK_ENV: development
+      FLASK_APP: app.py
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - vegnet
+    command: python app.py
+
+  # React Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: vegetable_frontend
+    restart: unless-stopped
+    environment:
+      REACT_APP_API_URL: http://localhost:5000
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+    networks:
+      - vegnet
+    stdin_open: true
+    tty: true
+
+networks:
+  vegnet:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    driver: local
